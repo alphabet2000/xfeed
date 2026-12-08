@@ -14,45 +14,57 @@ export function injectStyles(): void {
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-    /* Desktop x.com layout cleanup: remove right sidebar & widen middle feed column */
+    /* Desktop x.com layout cleanup: remove right sidebar & keep a rock-solid consistent frame across all views */
     body.xfeed-hide-sidebar [data-testid="sidebarColumn"] {
       display: none !important;
     }
     @media (min-width: 700px) {
+      html:has(body.xfeed-wide-timeline) {
+        overflow-y: scroll !important;
+        scrollbar-gutter: stable !important;
+      }
+      /* Lock left nav rail to a fixed viewport offset so switching views (Home, Posts, Messages, Settings) never shifts the frame */
       body.xfeed-wide-timeline header[role="banner"] {
-        flex-grow: 0.45 !important;
+        flex-grow: 0 !important;
+        flex-shrink: 0 !important;
+        margin-left: clamp(12px, 5vw, 96px) !important;
       }
       body.xfeed-wide-timeline main[role="main"] {
-        flex-grow: 1 !important;
+        flex: 1 1 0 !important;
+        min-width: 0 !important;
         align-items: flex-start !important;
       }
       body.xfeed-wide-timeline main[role="main"] > div {
-        width: 100% !important;
-        max-width: 780px !important;
-        flex: 1 1 auto !important;
+        flex: 0 1 auto !important;
+        align-items: flex-start !important;
       }
-      body.xfeed-wide-timeline main[role="main"] > div > div {
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) main[role="main"] > div:has([data-testid="primaryColumn"]) {
+        width: 100% !important;
+        max-width: 740px !important;
+      }
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) main[role="main"] > div:has([data-testid="primaryColumn"]) > div {
         width: 100% !important;
         max-width: 100% !important;
         justify-content: flex-start !important;
       }
-      body.xfeed-wide-timeline [data-testid="primaryColumn"] {
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) [data-testid="primaryColumn"] {
         max-width: 740px !important;
         width: 100% !important;
         flex: 1 1 auto !important;
       }
-      body.xfeed-wide-timeline [data-testid="primaryColumn"] > div,
-      body.xfeed-wide-timeline [data-testid="primaryColumn"] > div > div,
-      body.xfeed-wide-timeline [data-testid="primaryColumn"] section,
-      body.xfeed-wide-timeline [data-testid="primaryColumn"] [aria-label^="Timeline"] {
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) [data-testid="primaryColumn"] > div,
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) [data-testid="primaryColumn"] > div > div,
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) [data-testid="primaryColumn"] section,
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) [data-testid="primaryColumn"] [aria-label^="Timeline"] {
         max-width: 100% !important;
         width: 100% !important;
       }
-      body.xfeed-wide-timeline [data-testid="primaryColumn"] .xfeed-widened {
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) main[role="main"] .xfeed-widened,
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) [data-testid="primaryColumn"] .xfeed-widened {
         max-width: 100% !important;
         width: 100% !important;
       }
-      body.xfeed-wide-timeline [data-testid="primaryColumn"] article[data-testid="tweet"] {
+      body.xfeed-wide-timeline:not(.xfeed-two-pane) [data-testid="primaryColumn"] article[data-testid="tweet"] {
         max-width: 100% !important;
       }
       /* Keep embedded photos, videos, and link cards at X's native ~520px width so screenshots don't blow up */
@@ -366,28 +378,39 @@ export function applyLayoutOptions(profile: TuningProfile): void {
   const active = Boolean(profile.uiOptions.enabled);
   const hideSidebar = active && Boolean(profile.uiOptions.hideRightSidebar);
   const wide = active && Boolean(profile.uiOptions.wideTimeline);
+  const pathname = window.location.pathname.toLowerCase();
+  const isTwoPane =
+    pathname.startsWith("/messages") ||
+    pathname.startsWith("/settings") ||
+    pathname.startsWith("/i/chat");
 
   document.body.classList.toggle("xfeed-hide-sidebar", hideSidebar);
   document.body.classList.toggle("xfeed-wide-timeline", wide);
+  document.body.classList.toggle("xfeed-two-pane", wide && isTwoPane);
 
-  // Skip expensive desktop column unclamping on mobile viewports (< 700px) where @media doesn't apply
-  if (!wide || window.innerWidth < 700) return;
+  // Skip expensive desktop column unclamping on mobile viewports (< 700px) or two-pane views
+  if (!wide || isTwoPane || window.innerWidth < 700) return;
 
   // Clear X's obfuscated 600px max-width wrappers around & inside primaryColumn
   const primary = document.querySelector<HTMLElement>('[data-testid="primaryColumn"]');
   if (!primary) return;
 
-  // Walk up to <main> in case an intermediate flex wrapper has a fixed width/max-width
+  // Walk up inside main > div in case an intermediate flex wrapper has a fixed 600px width/max-width
+  // Use .xfeed-widened class (scoped to :not(.xfeed-two-pane)) rather than permanent inline styles
   let parent = primary.parentElement;
-  while (parent && parent.tagName !== "MAIN" && parent !== document.body) {
+  while (
+    parent &&
+    parent.tagName !== "MAIN" &&
+    parent.parentElement?.tagName !== "MAIN" &&
+    parent !== document.body
+  ) {
     if (!checkedLayoutEls.has(parent)) {
       checkedLayoutEls.add(parent);
       const cs = window.getComputedStyle(parent);
       const mw = parseFloat(cs.maxWidth);
       const w = parseFloat(cs.width);
       if ((Number.isFinite(mw) && mw >= 550 && mw <= 650) || (Number.isFinite(w) && w >= 550 && w <= 650)) {
-        parent.style.setProperty("max-width", "100%", "important");
-        parent.style.setProperty("width", "100%", "important");
+        parent.classList.add("xfeed-widened");
       }
     }
     parent = parent.parentElement;
@@ -411,7 +434,7 @@ export function applyLayoutOptions(profile: TuningProfile): void {
 
 export function clearLayoutOptions(): void {
   if (!document.body) return;
-  document.body.classList.remove("xfeed-hide-sidebar", "xfeed-wide-timeline");
+  document.body.classList.remove("xfeed-hide-sidebar", "xfeed-wide-timeline", "xfeed-two-pane");
 }
 
 export function hideFloatingPill(): void {
