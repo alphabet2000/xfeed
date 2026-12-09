@@ -14,9 +14,11 @@ import {
 
 function triggerBackgroundSync(): void {
   try {
-    void chrome.runtime.sendMessage({ type: "XFEED_SYNC_NOW" });
+    Promise.resolve(chrome.runtime.sendMessage({ type: "XFEED_SYNC_NOW" })).catch(() => {
+      // Ignore when service worker is reloading or tab hasn't been refreshed yet
+    });
   } catch {
-    // Ignore when service worker is reloading
+    // Ignore when extension context is invalidated
   }
 }
 
