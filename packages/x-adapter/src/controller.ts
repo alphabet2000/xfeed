@@ -422,7 +422,7 @@ export class XFeedController {
       article &&
       this.profile.uiOptions.forwardNotInterestedToX
     ) {
-      syncedToX = triggerNativeLike(article);
+      syncedToX = await triggerNativeLike(article);
     } else if (
       !alreadySyncedToX &&
       action === "undo" &&
@@ -436,7 +436,7 @@ export class XFeedController {
           prev.action === "good_post" ||
           prev.action === "more_like_this")
       ) {
-        triggerNativeUnlike(article);
+        await triggerNativeUnlike(article);
       }
     }
 

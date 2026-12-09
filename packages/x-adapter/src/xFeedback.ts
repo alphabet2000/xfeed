@@ -141,30 +141,108 @@ export async function triggerNativeLessAuthor(
   return { notInterestedClicked: true, lessAuthorClicked: false };
 }
 
+function findTweetActionButton(
+  article: HTMLElement,
+  testId: "like" | "unlike",
+): HTMLElement | null {
+  const groups = article.querySelectorAll<HTMLElement>('[role="group"]');
+  if (groups.length > 0) {
+    const bottomGroup = groups[groups.length - 1];
+    const inGroup = bottomGroup.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    if (inGroup) return inGroup;
+  }
+  return article.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+}
+
+function dispatchRealisticPress(el: HTMLElement): void {
+  const rect = el.getBoundingClientRect();
+  const clientX = rect.left + rect.width / 2;
+  const clientY = rect.top + rect.height / 2;
+  const baseInit = {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    view: window,
+    clientX,
+    clientY,
+    button: 0,
+    buttons: 1,
+  };
+  if (typeof PointerEvent === "function") {
+    el.dispatchEvent(new PointerEvent("pointerdown", { ...baseInit, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+  }
+  el.dispatchEvent(new MouseEvent("mousedown", baseInit));
+  if (typeof PointerEvent === "function") {
+    el.dispatchEvent(new PointerEvent("pointerup", { ...baseInit, buttons: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+  }
+  el.dispatchEvent(new MouseEvent("mouseup", { ...baseInit, buttons: 0 }));
+  el.click();
+}
+
 /**
  * Programmatically clicks X's native Like button on a tweet when upvoting in xfeed.
- * No-ops safely (returning true) if the post is already liked on X.
+ * Runs outside our own click event stack and verifies that X toggled to "unlike" (red heart),
+ * falling back to a full pointer/mouse press sequence if React Native Web ignored bare .click().
  */
-export function triggerNativeLike(article: HTMLElement): boolean {
-  if (article.querySelector<HTMLElement>('[data-testid="unlike"]')) {
+export async function triggerNativeLike(article: HTMLElement): Promise<boolean> {
+  if (findTweetActionButton(article, "unlike")) {
     return true;
   }
-  const likeBtn = article.querySelector<HTMLElement>('[data-testid="like"]');
+  const likeBtn = findTweetActionButton(article, "like");
   if (!likeBtn) return false;
-  syntheticMenuActiveUntil = Date.now() + 400;
-  likeBtn.click();
-  return true;
+
+  // Defer out of our button's stopPropagation() click handler so React's root listener processes it cleanly
+  await sleep(0);
+  if (!article.isConnected) return false;
+
+  const liveLike = findTweetActionButton(article, "like");
+  if (!liveLike) return Boolean(findTweetActionButton(article, "unlike"));
+
+  syntheticMenuActiveUntil = Date.now() + 600;
+  liveLike.click();
+
+  await sleep(50);
+  if (findTweetActionButton(article, "unlike")) {
+    return true;
+  }
+
+  // Fallback for React Native Web Pressable when bare .click() didn't trigger optimistic Like
+  const stillLike = findTweetActionButton(article, "like");
+  if (stillLike) {
+    syntheticMenuActiveUntil = Date.now() + 600;
+    dispatchRealisticPress(stillLike);
+    await sleep(60);
+  }
+  return Boolean(findTweetActionButton(article, "unlike"));
 }
 
 /**
  * Programmatically clicks X's native Unlike button when undoing an upvote in xfeed.
  */
-export function triggerNativeUnlike(article: HTMLElement): boolean {
-  const unlikeBtn = article.querySelector<HTMLElement>('[data-testid="unlike"]');
-  if (!unlikeBtn) return false;
-  syntheticMenuActiveUntil = Date.now() + 400;
-  unlikeBtn.click();
-  return true;
+export async function triggerNativeUnlike(article: HTMLElement): Promise<boolean> {
+  if (!findTweetActionButton(article, "unlike")) return false;
+
+  await sleep(0);
+  if (!article.isConnected) return false;
+
+  const liveUnlike = findTweetActionButton(article, "unlike");
+  if (!liveUnlike) return true;
+
+  syntheticMenuActiveUntil = Date.now() + 600;
+  liveUnlike.click();
+
+  await sleep(50);
+  if (findTweetActionButton(article, "like")) {
+    return true;
+  }
+
+  const stillUnlike = findTweetActionButton(article, "unlike");
+  if (stillUnlike) {
+    syntheticMenuActiveUntil = Date.now() + 600;
+    dispatchRealisticPress(stillUnlike);
+    await sleep(60);
+  }
+  return Boolean(findTweetActionButton(article, "like"));
 }
 
 /**
