@@ -52,6 +52,7 @@ export class XFeedController {
   private decisionCache = new Map<string, ReturnType<CustomizationEngine["evaluate"]>>();
   private judgedPostIds = new Set<string>();
   private userExpandedPostIds = new Set<string>();
+  private sentToXPostIds = new Set<string>();
   private threadPeersByPostId = new Map<string, Set<string>>();
   private lastTasteKey: string = "";
   private lastHudKey: string = "";
@@ -434,6 +435,30 @@ export class XFeedController {
     this.reprocessAll(true);
   }
 
+  private async handleTellX(
+    post: PostCandidate,
+    article: HTMLElement,
+  ): Promise<boolean> {
+    const ok = await triggerNativeNotInterested(article);
+    if (!ok) return false;
+
+    this.sentToXPostIds.add(post.id);
+    // Clean up X's "Thanks. X will use this..." banner right after X replaces the tweet
+    setTimeout(() => hideNativeDismissedBanners(this.profile.uiOptions.enabled), 180);
+    setTimeout(() => hideNativeDismissedBanners(this.profile.uiOptions.enabled), 600);
+
+    // If the post was auto-filtered (not yet explicitly downvoted), record it as synced downvote too
+    const latest = this.feedbackHistory.find((ev) => ev.postId === post.id);
+    if (
+      !latest ||
+      latest.action === "undo" ||
+      (!latest.syncedToX && latest.action !== "downvote" && latest.action !== "less_author")
+    ) {
+      await this.handleFeedback(post, "downvote", article, true, "tell_x");
+    }
+    return true;
+  }
+
   reprocessAll(force: boolean): void {
     if (document.hidden && !force) return;
     this.isApplyingDom = true;
@@ -666,7 +691,8 @@ export class XFeedController {
 
         const latestAction = latestActionByPostId.get(post.id) ?? null;
         const activeAction = latestAction === "undo" ? null : latestAction;
-        const renderStamp = `${revKey}:${post.id}:${verdict ? "j" : "s"}:${effectiveExpanded ? "e" : "n"}:${activeAction ?? ""}:${groupStamp}`;
+        const sentToX = this.sentToXPostIds.has(post.id);
+        const renderStamp = `${revKey}:${post.id}:${verdict ? "j" : "s"}:${effectiveExpanded ? "e" : "n"}:${activeAction ?? ""}:${sentToX ? "x" : ""}:${groupStamp}`;
         const expected = article.dataset.xfeedExpected;
         const domIntact =
           article.dataset.xfeedRev === renderStamp &&
@@ -724,12 +750,14 @@ export class XFeedController {
                   this.userExpandedPostIds.add(expandedId);
                 }
               },
+              onTellX: (p, art) => this.handleTellX(p, art),
             },
             effectiveExpanded,
             {
               threadCount: group.length > 1 ? group.length : undefined,
               hideAsThreadCompanion: isCompanionHidden,
               activeAction,
+              sentToX,
             },
           );
         }

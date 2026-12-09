@@ -476,12 +476,14 @@ export interface RenderCallbacks {
     reasonTag?: string,
   ) => void;
   onExpand: (postId: string) => void;
+  onTellX?: (post: PostCandidate, article: HTMLElement) => Promise<boolean>;
 }
 
 export interface RenderArticleOptions {
   threadCount?: number;
   hideAsThreadCompanion?: boolean;
   activeAction?: FeedbackAction | null;
+  sentToX?: boolean;
 }
 
 export function applyDecisionToArticle(
@@ -585,6 +587,44 @@ export function applyDecisionToArticle(
       stubActiveAction === "seen_story" ||
       stubActiveAction === "less_author" ||
       stubActiveAction === "mute_author";
+
+    const canTellXFromStub =
+      Boolean(callbacks.onTellX) &&
+      !post.isPromoted &&
+      stubActiveAction !== "seen_story" &&
+      Boolean(article.querySelector('[data-testid="caret"]'));
+
+    if (canTellXFromStub && callbacks.onTellX) {
+      const tellXBtn = document.createElement("button");
+      tellXBtn.type = "button";
+      const alreadySent = Boolean(options?.sentToX);
+      tellXBtn.textContent = alreadySent ? "Sent to X ✓" : "Tell X";
+      tellXBtn.disabled = alreadySent;
+      tellXBtn.title = alreadySent
+        ? "Already sent 'Not interested' to X"
+        : "Also send 'Not interested in this post' to X's algorithm";
+      if (alreadySent) {
+        tellXBtn.style.opacity = "0.7";
+        tellXBtn.style.cursor = "default";
+      }
+      tellXBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (tellXBtn.disabled) return;
+        tellXBtn.disabled = true;
+        tellXBtn.textContent = "Sending…";
+        void callbacks.onTellX?.(post, article).then((ok) => {
+          if (ok) {
+            tellXBtn.textContent = "Sent to X ✓";
+            tellXBtn.style.opacity = "0.7";
+          } else {
+            tellXBtn.textContent = "Unavailable";
+            tellXBtn.style.opacity = "0.6";
+          }
+        });
+      });
+      actions.append(tellXBtn);
+    }
 
     if (canUndoFromStub) {
       const undoBtn = document.createElement("button");

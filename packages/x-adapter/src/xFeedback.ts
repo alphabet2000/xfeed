@@ -33,25 +33,59 @@ export async function triggerNativeNotInterested(article: HTMLElement): Promise<
   const caret = article.querySelector<HTMLElement>('[data-testid="caret"]');
   if (!caret) return false;
 
-  syntheticMenuActiveUntil = Date.now() + 1200;
-  caret.click();
+  // If the article is currently collapsed (display: none), temporarily give it layout invisibly
+  // so X's caret click handler and popover positioning work reliably.
+  const wasCollapsedAttr = article.getAttribute("data-xfeed-state");
+  const hadCollapsedClass = article.classList.contains("xfeed-collapsed-article");
+  const prevDisplay = article.style.getPropertyValue("display");
+  const prevDisplayPriority = article.style.getPropertyPriority("display");
+  const prevVisibility = article.style.visibility;
+  const prevPosition = article.style.position;
+  const prevPointer = article.style.pointerEvents;
+  const needsTempReveal =
+    wasCollapsedAttr === "collapsed" || hadCollapsedClass || prevDisplay === "none";
 
-  const deadline = Date.now() + 700;
-  while (Date.now() < deadline) {
-    await sleep(45);
-    const menuItem = findNotInterestedMenuItem();
-    if (menuItem) {
-      syntheticMenuActiveUntil = Date.now() + 500;
-      menuItem.click();
-      return true;
-    }
+  if (needsTempReveal) {
+    article.removeAttribute("data-xfeed-state");
+    article.classList.remove("xfeed-collapsed-article");
+    article.style.removeProperty("display");
+    article.style.visibility = "hidden";
+    article.style.position = "relative";
+    article.style.pointerEvents = "none";
   }
 
-  // Close the menu cleanly if "Not interested" was not present (e.g., own post)
-  document.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }),
-  );
-  return false;
+  try {
+    syntheticMenuActiveUntil = Date.now() + 1400;
+    caret.click();
+
+    const deadline = Date.now() + 750;
+    while (Date.now() < deadline) {
+      await sleep(45);
+      const menuItem = findNotInterestedMenuItem();
+      if (menuItem) {
+        syntheticMenuActiveUntil = Date.now() + 600;
+        menuItem.click();
+        return true;
+      }
+    }
+
+    // Close the menu cleanly if "Not interested" was not present (e.g., own post)
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }),
+    );
+    return false;
+  } finally {
+    if (needsTempReveal && article.isConnected) {
+      article.style.visibility = prevVisibility;
+      article.style.position = prevPosition;
+      article.style.pointerEvents = prevPointer;
+      if (wasCollapsedAttr) article.setAttribute("data-xfeed-state", wasCollapsedAttr);
+      if (hadCollapsedClass) article.classList.add("xfeed-collapsed-article");
+      if (prevDisplay) {
+        article.style.setProperty("display", prevDisplay, prevDisplayPriority);
+      }
+    }
+  }
 }
 
 /**
