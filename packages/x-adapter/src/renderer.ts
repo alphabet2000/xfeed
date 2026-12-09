@@ -866,7 +866,7 @@ export function applyDecisionToArticle(
     makeBtn(
       isUpvoted ? "👍✓" : "👍",
       isUpvoted ? "Upvoted" : "Upvote",
-      "Upvote this post (informative, counterpoint, casual, etc.)",
+      "Upvote this post (informative, counterpoint, casual, etc.) and Like it on X",
       "upvote",
       isUpvoted ? "xfeed-btn-pos xfeed-btn-active-pos" : "xfeed-btn-pos",
       undefined,

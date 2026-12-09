@@ -142,6 +142,32 @@ export async function triggerNativeLessAuthor(
 }
 
 /**
+ * Programmatically clicks X's native Like button on a tweet when upvoting in xfeed.
+ * No-ops safely (returning true) if the post is already liked on X.
+ */
+export function triggerNativeLike(article: HTMLElement): boolean {
+  if (article.querySelector<HTMLElement>('[data-testid="unlike"]')) {
+    return true;
+  }
+  const likeBtn = article.querySelector<HTMLElement>('[data-testid="like"]');
+  if (!likeBtn) return false;
+  syntheticMenuActiveUntil = Date.now() + 400;
+  likeBtn.click();
+  return true;
+}
+
+/**
+ * Programmatically clicks X's native Unlike button when undoing an upvote in xfeed.
+ */
+export function triggerNativeUnlike(article: HTMLElement): boolean {
+  const unlikeBtn = article.querySelector<HTMLElement>('[data-testid="unlike"]');
+  if (!unlikeBtn) return false;
+  syntheticMenuActiveUntil = Date.now() + 400;
+  unlikeBtn.click();
+  return true;
+}
+
+/**
  * Watches user clicks on X's own native caret menu -> "Not interested"
  * so xfeed's Customization Engine also learns when the user interacts with native X UI.
  */

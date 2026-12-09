@@ -35,7 +35,9 @@ import {
 import {
   installNativeFeedbackObserver,
   triggerNativeLessAuthor,
+  triggerNativeLike,
   triggerNativeNotInterested,
+  triggerNativeUnlike,
 } from "./xFeedback.ts";
 
 export class XFeedController {
@@ -413,6 +415,28 @@ export class XFeedController {
         this.sentToXPostIds.add(post.id);
         setTimeout(() => this.syncNativeBanners(), 150);
         setTimeout(() => this.syncNativeBanners(), 550);
+      }
+    } else if (
+      !alreadySyncedToX &&
+      (action === "upvote" || action === "good_post" || action === "more_like_this") &&
+      article &&
+      this.profile.uiOptions.forwardNotInterestedToX
+    ) {
+      syncedToX = triggerNativeLike(article);
+    } else if (
+      !alreadySyncedToX &&
+      action === "undo" &&
+      article &&
+      this.profile.uiOptions.forwardNotInterestedToX
+    ) {
+      const prev = this.feedbackHistory.find((ev) => ev.postId === post.id);
+      if (
+        prev &&
+        (prev.action === "upvote" ||
+          prev.action === "good_post" ||
+          prev.action === "more_like_this")
+      ) {
+        triggerNativeUnlike(article);
       }
     }
 
