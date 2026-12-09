@@ -34,6 +34,7 @@ import {
 } from "./threadGroup.ts";
 import {
   installNativeFeedbackObserver,
+  triggerNativeLessAuthor,
   triggerNativeNotInterested,
 } from "./xFeedback.ts";
 
@@ -389,18 +390,29 @@ export class XFeedController {
     let syncedToX = alreadySyncedToX;
     if (
       !alreadySyncedToX &&
-      (action === "downvote" || action === "farming" || action === "not_interested") &&
+      (action === "downvote" ||
+        action === "farming" ||
+        action === "not_interested" ||
+        action === "less_author") &&
       article &&
       this.profile.uiOptions.forwardNotInterestedToX
     ) {
       const cell = article.closest<HTMLElement>('[data-testid="cellInnerDiv"]') ?? article;
       cell.dataset.xfeedDismissedPostId = post.id;
+      cell.dataset.xfeedDismissedAction = action;
       this.dismissedPostsById.set(post.id, post);
-      syncedToX = await triggerNativeNotInterested(article);
+
+      if (action === "less_author") {
+        const res = await triggerNativeLessAuthor(article, post.authorHandle);
+        syncedToX = res.notInterestedClicked;
+      } else {
+        syncedToX = await triggerNativeNotInterested(article);
+      }
+
       if (syncedToX) {
         this.sentToXPostIds.add(post.id);
         setTimeout(() => this.syncNativeBanners(), 150);
-        setTimeout(() => this.syncNativeBanners(), 500);
+        setTimeout(() => this.syncNativeBanners(), 550);
       }
     }
 

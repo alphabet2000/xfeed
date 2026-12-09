@@ -330,6 +330,9 @@ export function injectStyles(): void {
 const NATIVE_CONFIRM_PHRASES = [
   "thanks. x will use this to make your timeline better",
   "thanks. x will show fewer posts",
+  "thanks. we'll show fewer posts",
+  "we'll show fewer posts from",
+  "you won't see as many posts",
   "thanks. refreshing this page will update your timeline",
   "post hidden",
 ];
@@ -406,6 +409,7 @@ export function hideNativeDismissedBanners(
         }
         if (!cell.querySelector(".xfeed-native-stub")) {
           const postId = cell.dataset.xfeedDismissedPostId;
+          const dismissedAction = cell.dataset.xfeedDismissedAction;
           const post = postId ? lookupDismissedPost?.(postId) : undefined;
 
           cell.classList.add("xfeed-native-stub-cell");
@@ -417,9 +421,13 @@ export function hideNativeDismissedBanners(
 
           const label = document.createElement("span");
           label.className = "xfeed-stub-reason";
-          label.textContent = post
-            ? `Downvoted @${post.authorHandle} · Sent "Not interested" to X`
-            : `Sent "Not interested" to X`;
+          if (dismissedAction === "less_author" && post) {
+            label.textContent = `Less @${post.authorHandle} · Sent "Show fewer from @${post.authorHandle}" to X`;
+          } else if (post) {
+            label.textContent = `Downvoted @${post.authorHandle} · Sent "Not interested" to X`;
+          } else {
+            label.textContent = `Sent "Not interested" to X`;
+          }
           body.append(label);
 
           const previewSource = (post?.text || post?.quotedText || "").replace(/\s+/g, " ").trim();

@@ -88,6 +88,59 @@ export async function triggerNativeNotInterested(article: HTMLElement): Promise<
   }
 }
 
+function findShowFewerFromAuthorButton(authorHandle: string): HTMLElement | null {
+  const handleLower = authorHandle.trim().replace(/^@+/, "").toLowerCase();
+  const cells = document.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]');
+  let fallbackMatch: HTMLElement | null = null;
+
+  for (const cell of cells) {
+    if (cell.querySelector('article[data-testid="tweet"]')) continue;
+    const candidates = cell.querySelectorAll<HTMLElement>('button, [role="button"], a');
+    for (const el of candidates) {
+      if (el.closest(".xfeed-native-stub")) continue;
+      const text = (el.textContent ?? "").trim().toLowerCase();
+      if (
+        text.includes("show fewer posts from") ||
+        text.includes("see fewer posts from") ||
+        text.includes("show less from")
+      ) {
+        if (handleLower && text.includes(`@${handleLower}`)) {
+          return el;
+        }
+        if (!fallbackMatch) fallbackMatch = el;
+      }
+    }
+  }
+  return fallbackMatch;
+}
+
+/**
+ * Programmatically clicks X's native "Not interested in this post" AND then clicks
+ * X's follow-up "Show fewer posts from @author" button in the confirmation stub.
+ */
+export async function triggerNativeLessAuthor(
+  article: HTMLElement,
+  authorHandle: string,
+): Promise<{ notInterestedClicked: boolean; lessAuthorClicked: boolean }> {
+  const notInterestedClicked = await triggerNativeNotInterested(article);
+  if (!notInterestedClicked) {
+    return { notInterestedClicked: false, lessAuthorClicked: false };
+  }
+
+  const deadline = Date.now() + 1000;
+  while (Date.now() < deadline) {
+    await sleep(60);
+    const btn = findShowFewerFromAuthorButton(authorHandle);
+    if (btn) {
+      syntheticMenuActiveUntil = Date.now() + 600;
+      btn.click();
+      return { notInterestedClicked: true, lessAuthorClicked: true };
+    }
+  }
+
+  return { notInterestedClicked: true, lessAuthorClicked: false };
+}
+
 /**
  * Watches user clicks on X's own native caret menu -> "Not interested"
  * so xfeed's Customization Engine also learns when the user interacts with native X UI.
