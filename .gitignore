@@ -7,7 +7,6 @@ node_modules/
 apps/sync-worker/.local-sync-db.json
 apps/sync-worker/wrangler.local.jsonc
 apps/sync-worker/dist/
-apps/extension/dist/
 apps/android/app/src/main/assets/xfeed/webview-bundle.js
 apps/android/.gradle/
 apps/android/build/
