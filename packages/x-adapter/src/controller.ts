@@ -53,6 +53,7 @@ export class XFeedController {
   private judgedPostIds = new Set<string>();
   private userExpandedPostIds = new Set<string>();
   private sentToXPostIds = new Set<string>();
+  private dismissedPostsById = new Map<string, PostCandidate>();
   private threadPeersByPostId = new Map<string, Set<string>>();
   private lastTasteKey: string = "";
   private lastHudKey: string = "";
@@ -386,15 +387,21 @@ export class XFeedController {
     reasonTag?: string,
   ): Promise<void> {
     let syncedToX = alreadySyncedToX;
-    // Never trigger X's destructive native "Not interested" menu on xfeed "downvote",
-    // because X deletes the tweet DOM node and prevents collapsing + reverting with Undo.
     if (
       !alreadySyncedToX &&
-      action === "not_interested" &&
+      (action === "downvote" || action === "farming" || action === "not_interested") &&
       article &&
       this.profile.uiOptions.forwardNotInterestedToX
     ) {
+      const cell = article.closest<HTMLElement>('[data-testid="cellInnerDiv"]') ?? article;
+      cell.dataset.xfeedDismissedPostId = post.id;
+      this.dismissedPostsById.set(post.id, post);
       syncedToX = await triggerNativeNotInterested(article);
+      if (syncedToX) {
+        this.sentToXPostIds.add(post.id);
+        setTimeout(() => this.syncNativeBanners(), 150);
+        setTimeout(() => this.syncNativeBanners(), 500);
+      }
     }
 
     if (
@@ -435,17 +442,46 @@ export class XFeedController {
     this.reprocessAll(true);
   }
 
+  private syncNativeBanners(): void {
+    const prevApplying = this.isApplyingDom;
+    this.isApplyingDom = true;
+    try {
+      hideNativeDismissedBanners(
+        this.profile.uiOptions.enabled,
+        (postId) => this.dismissedPostsById.get(postId),
+        (post) => {
+          if (post) {
+            this.sentToXPostIds.delete(post.id);
+            void this.handleFeedback(post, "undo", null, true);
+          }
+          // Re-scan right after X restores the tweet DOM node
+          setTimeout(() => this.reprocessAll(true), 180);
+          setTimeout(() => this.reprocessAll(true), 550);
+        },
+      );
+    } finally {
+      if (!prevApplying) {
+        this.observer?.takeRecords();
+        this.isApplyingDom = false;
+      }
+    }
+  }
+
   private async handleTellX(
     post: PostCandidate,
     article: HTMLElement,
   ): Promise<boolean> {
+    const cell = article.closest<HTMLElement>('[data-testid="cellInnerDiv"]') ?? article;
+    cell.dataset.xfeedDismissedPostId = post.id;
+    this.dismissedPostsById.set(post.id, post);
+
     const ok = await triggerNativeNotInterested(article);
     if (!ok) return false;
 
     this.sentToXPostIds.add(post.id);
-    // Clean up X's "Thanks. X will use this..." banner right after X replaces the tweet
-    setTimeout(() => hideNativeDismissedBanners(this.profile.uiOptions.enabled), 180);
-    setTimeout(() => hideNativeDismissedBanners(this.profile.uiOptions.enabled), 600);
+    // Transform X's "Thanks. X will use this..." banner into our reversible stub & hide survey rows
+    setTimeout(() => this.syncNativeBanners(), 180);
+    setTimeout(() => this.syncNativeBanners(), 600);
 
     // If the post was auto-filtered (not yet explicitly downvoted), record it as synced downvote too
     const latest = this.feedbackHistory.find((ev) => ev.postId === post.id);
@@ -484,7 +520,7 @@ export class XFeedController {
     }
     injectStyles();
     applyLayoutOptions(this.profile);
-    hideNativeDismissedBanners(this.profile.uiOptions.enabled);
+    this.syncNativeBanners();
     if (force) {
       this.evaluatedPostActions.clear();
       this.decisionCache.clear();

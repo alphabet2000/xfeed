@@ -110,6 +110,9 @@ export function injectStyles(): void {
     .native-dismissed-banner {
       display: none !important;
     }
+    .xfeed-native-stub-cell > :not(.xfeed-native-stub) {
+      display: none !important;
+    }
     .xfeed-collapsed-article,
     article[data-xfeed-state="collapsed"],
     body article[data-testid="tweet"][data-xfeed-state="collapsed"] {
@@ -324,10 +327,14 @@ export function injectStyles(): void {
   (document.head ?? document.documentElement).appendChild(style);
 }
 
-const NATIVE_FEEDBACK_PHRASES = [
+const NATIVE_CONFIRM_PHRASES = [
   "thanks. x will use this to make your timeline better",
   "thanks. x will show fewer posts",
   "thanks. refreshing this page will update your timeline",
+  "post hidden",
+];
+
+const NATIVE_SURVEY_PHRASES = [
   "show fewer posts from ",
   "see fewer posts from ",
   "see fewer posts like this",
@@ -335,12 +342,25 @@ const NATIVE_FEEDBACK_PHRASES = [
   "this post is spam",
   "this post is repetitive",
   "i'm not interested in this",
-  "post hidden",
 ];
+
+function findNativeUndoButton(cell: HTMLElement): HTMLElement | null {
+  const candidates = cell.querySelectorAll<HTMLElement>('button, [role="button"]');
+  for (const el of candidates) {
+    if (el.closest(".xfeed-native-stub")) continue;
+    const label = (el.textContent ?? "").trim().toLowerCase();
+    if (label === "undo") return el;
+  }
+  return null;
+}
 
 const checkedLayoutEls = new WeakSet<HTMLElement>();
 
-export function hideNativeDismissedBanners(enabled: boolean): void {
+export function hideNativeDismissedBanners(
+  enabled: boolean,
+  lookupDismissedPost?: (postId: string) => PostCandidate | undefined,
+  onNativeUndo?: (post: PostCandidate | null) => void,
+): void {
   const cells = document.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]');
   for (const cell of cells) {
     // Only inspect non-tweet cells (X replaces the dismissed tweet with feedback/follow-up rows)
@@ -349,6 +369,10 @@ export function hideNativeDismissedBanners(enabled: boolean): void {
         cell.classList.remove("xfeed-hidden-x-feedback");
         cell.removeAttribute("data-xfeed-native-hidden");
       }
+      if (cell.classList.contains("xfeed-native-stub-cell")) {
+        cell.classList.remove("xfeed-native-stub-cell");
+        cell.querySelectorAll(".xfeed-native-stub").forEach((el) => el.remove());
+      }
       continue;
     }
     if (!enabled) {
@@ -356,15 +380,94 @@ export function hideNativeDismissedBanners(enabled: boolean): void {
         cell.classList.remove("xfeed-hidden-x-feedback");
         cell.removeAttribute("data-xfeed-native-hidden");
       }
+      if (cell.classList.contains("xfeed-native-stub-cell")) {
+        cell.classList.remove("xfeed-native-stub-cell");
+        cell.querySelectorAll(".xfeed-native-stub").forEach((el) => el.remove());
+      }
       continue;
     }
-    const raw = cell.textContent ?? "";
+
+    // Collect text from X's native content (excluding our own injected stub)
+    let raw = "";
+    for (const child of Array.from(cell.children)) {
+      if ((child as HTMLElement).classList?.contains("xfeed-native-stub")) continue;
+      raw += ` ${child.textContent ?? ""}`;
+    }
     const text = raw.trim().toLowerCase();
-    if (
-      text.length > 0 &&
-      text.length <= 280 &&
-      NATIVE_FEEDBACK_PHRASES.some((phrase) => text.includes(phrase))
-    ) {
+    if (!text || text.length > 320) continue;
+
+    // 1. Main X "Thanks. X will use this..." banner -> transform into a clean reversible xfeed stub with Undo
+    if (NATIVE_CONFIRM_PHRASES.some((phrase) => text.includes(phrase))) {
+      const nativeUndo = findNativeUndoButton(cell);
+      if (nativeUndo) {
+        if (cell.dataset.xfeedNativeHidden === "1") {
+          cell.classList.remove("xfeed-hidden-x-feedback");
+          cell.removeAttribute("data-xfeed-native-hidden");
+        }
+        if (!cell.querySelector(".xfeed-native-stub")) {
+          const postId = cell.dataset.xfeedDismissedPostId;
+          const post = postId ? lookupDismissedPost?.(postId) : undefined;
+
+          cell.classList.add("xfeed-native-stub-cell");
+          const stub = document.createElement("div");
+          stub.className = "xfeed-collapse-stub xfeed-native-stub";
+
+          const body = document.createElement("div");
+          body.className = "xfeed-stub-body";
+
+          const label = document.createElement("span");
+          label.className = "xfeed-stub-reason";
+          label.textContent = post
+            ? `Downvoted @${post.authorHandle} · Sent "Not interested" to X`
+            : `Sent "Not interested" to X`;
+          body.append(label);
+
+          const previewSource = (post?.text || post?.quotedText || "").replace(/\s+/g, " ").trim();
+          if (previewSource) {
+            const preview = document.createElement("span");
+            preview.className = "xfeed-stub-preview";
+            preview.textContent =
+              previewSource.length > 110
+                ? `"${previewSource.slice(0, 107)}…"`
+                : `"${previewSource}"`;
+            preview.title = previewSource;
+            body.append(preview);
+          }
+
+          const actions = document.createElement("span");
+          actions.className = "xfeed-stub-actions";
+
+          const undoBtn = document.createElement("button");
+          undoBtn.type = "button";
+          undoBtn.textContent = "Undo";
+          undoBtn.title = "Undo 'Not interested' on X and restore this post";
+          undoBtn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const liveUndo = findNativeUndoButton(cell);
+            cell.classList.remove("xfeed-native-stub-cell");
+            stub.remove();
+            liveUndo?.click();
+            onNativeUndo?.(post ?? null);
+          });
+
+          actions.append(undoBtn);
+          stub.append(body, actions);
+          cell.appendChild(stub);
+        }
+        continue;
+      }
+
+      // Confirmation banner without an Undo button: hide cleanly
+      if (cell.dataset.xfeedNativeHidden !== "1") {
+        cell.classList.add("xfeed-hidden-x-feedback");
+        cell.setAttribute("data-xfeed-native-hidden", "1");
+      }
+      continue;
+    }
+
+    // 2. Follow-up survey rows ("Show fewer posts...", "This post isn't relevant", etc.) -> hide completely
+    if (NATIVE_SURVEY_PHRASES.some((phrase) => text.includes(phrase))) {
       if (cell.dataset.xfeedNativeHidden !== "1") {
         cell.classList.add("xfeed-hidden-x-feedback");
         cell.setAttribute("data-xfeed-native-hidden", "1");
